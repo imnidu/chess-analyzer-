@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#161512">
+<title>Шаховий аналізатор</title>
+<script src="https://cdn.jsdelivr.net/npm/chess.js@0.13.4/chess.js"></script>
+<script>window.Chess||document.write('<script src="https://unpkg.com/chess.js@0.13.4/chess.js">\x3C/script>')</script>
+<script>window.Chess||document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.13.4/chess.min.js">\x3C/script>')</script>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0 auto;font-family:system-ui,-apple-system,sans-serif;background:#161512;color:#e8e6e3;
+  padding:12px 12px calc(16px + env(safe-area-inset-bottom));touch-action:manipulation;max-width:560px}
+h1{font-size:20px;margin:6px 0 10px;text-align:center}
+.seg{display:flex;gap:6px;justify-content:center;margin-bottom:10px}
+button{background:#262421;color:#e8e6e3;border:1px solid #3d3a36;border-radius:8px;padding:10px 14px;font-size:15px;cursor:pointer}
+button:active{background:#3d3a36}
+button:disabled{opacity:.4}
+button.on{outline:2px solid #81b64c}
+input,select{background:#262421;color:#e8e6e3;border:1px solid #3d3a36;border-radius:8px;padding:10px;font-size:16px}
+.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;align-items:center}
+.row input{flex:1;min-width:140px}
+#err{color:#ff8a8a;font-size:14px;margin:6px 0;min-height:18px}
+.card{background:#211f1c;border:1px solid #3d3a36;border-radius:10px;padding:10px 12px;margin:8px 0;cursor:pointer}
+.card .r{font-size:13px;opacity:.7}
+.card .n{font-size:15px;font-weight:600}
+.wrap{display:flex;gap:8px;align-items:stretch}
+#evalbar{width:16px;border-radius:4px;background:#4a4744;position:relative;overflow:hidden;flex:0 0 16px}
+#evalfill{position:absolute;left:0;right:0;bottom:0;background:#f0f0f0;height:50%;transition:height .25s}
+#evalTxt{position:absolute;left:0;right:0;top:2px;font-size:9px;text-align:center;color:#fff;z-index:2;text-shadow:0 0 3px #000}
+#boardBox{position:relative;flex:1;aspect-ratio:1;border-radius:6px;overflow:hidden}
+#board{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;height:100%}
+.sq{position:relative;display:flex;align-items:center;justify-content:center}
+.sq.l{background:#eeeed2}.sq.d{background:#769656}
+.sq.hl::before{content:'';position:absolute;inset:0;background:rgba(255,255,60,.45)}
+.sq img{width:92%;height:92%;pointer-events:none;position:relative;z-index:2}
+.sq .co{position:absolute;font-size:9px;font-weight:700;z-index:1}
+.sq .co.f{right:2px;bottom:1px}.sq .co.r{left:2px;top:1px}
+#arrows{position:absolute;inset:0;width:100%;height:100%;z-index:3;pointer-events:none}
+#nav{display:flex;gap:6px;justify-content:center;margin:10px 0 4px}
+#nav button{padding:10px 16px;font-size:17px}
+#slider{width:100%;margin:4px 0}
+#verdict{min-height:24px;background:#211f1c;border-radius:8px;padding:8px 10px;font-size:15px;margin:6px 0 4px}
+#explain{background:#211f1c;border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.45;margin:0 0 6px;min-height:20px}
+#moves{display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow-y:auto;background:#211f1c;border-radius:8px;padding:8px}
+.mv{padding:5px 8px;border-radius:6px;font-size:13px;background:#2b2926;cursor:pointer;border-left:4px solid #555}
+.mv.cur{outline:2px solid #e8e6e3}
+#prog{font-size:13px;opacity:.85;min-height:18px;margin:4px 0}
+#sum{background:#211f1c;border-radius:8px;padding:10px;margin:8px 0;font-size:14px;display:none;line-height:1.7}
+.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;margin:2px;color:#161512;font-weight:600}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<h1>♞ Аналізатор партій <span style="font-size:12px;opacity:.55">v8</span></h1>
+
+<div id="scrFind">
+  <div class="seg">
+    <button id="pAuto" class="on" onclick="setPlat('auto')">Авто</button>
+    <button id="pChess" onclick="setPlat('chess.com')">Chess.com</button>
+    <button id="pLich" onclick="setPlat('lichess')">Lichess</button>
+  </div>
+  <div class="row">
+    <input id="nick" placeholder="Нік гравця" autocapitalize="none" autocorrect="off">
+    <button onclick="findGames()">Знайти партії</button>
+  </div>
+  <div id="err"></div>
+  <div id="list"></div>
+</div>
+
+<div id="scrGame" class="hidden">
+  <div class="row">
+    <button onclick="backToList()">← Список</button>
+    <select id="capSel">
+      <option value="20">Перші 20 ходів</option>
+      <option value="40">Перші 40</option>
+      <option value="0" selected>Уся партія</option>
+    </select>
+    <button id="analyzeBtn" onclick="analyze()">🧠 Аналіз</button>
+    <button id="stopBtn" class="hidden" onclick="G.analyzing=false">⏹ Стоп</button>
+  </div>
+  <div class="row">
+    <button onclick="flip()">🔄 Перевернути</button>
+    <button id="arrowBtn" class="on" onclick="toggleArrows()">➔ Найкращий хід</button>
+  </div>
+  <div id="prog"></div>
+  <div class="wrap">
+    <div id="evalbar"><div id="evalTxt"></div><div id="evalfill"></div></div>
+    <div id="boardBox">
+      <div id="board"></div>
+      <svg id="arrows" viewBox="0 0 8 8">
+        <defs><marker id="ah" markerWidth="4" markerHeight="4" refX="2.2" refY="1.1" orient="auto">
+          <path d="M0,0 L3.2,1.1 L0,2.2 Z" fill="rgba(20,40,20,.85)"/></marker></defs>
+        <line id="arLine" stroke="rgba(20,40,20,.85)" stroke-width=".28" marker-end="url(#ah)" visibility="hidden"/>
+      </svg>
+    </div>
+  </div>
+  <div id="nav">
+    <button onclick="go(0)">⏮</button>
+    <button onclick="go(G.ply-1)">◀</button>
+    <button onclick="go(G.ply+1)">▶</button>
+    <button onclick="go(G.fens.length-1)">⏭</button>
+  </div>
+  <input type="range" id="slider" min="0" value="0" oninput="go(+this.value)">
+  <div id="verdict"></div>
+  <div id="explain"></div>
+  <div id="moves"></div>
+  <div id="sum"></div>
+</div>
+
+<script>
+/* ========= ЗАПАСНИЙ ВБУДОВАНИЙ РУШІЙ (якщо CDN недоступні) ========= */
+const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const FL='abcdefgh';
+const other=s=>s==='w'?'b':'w';
+const sqName=s=>FL[s&7]+((s>>3)+1);
+const sqFromName=n=>FL.indexOf(n[0])+((parseInt(n[1],10)-1)<<3);
+function parseSan(s){
+  s=String(s).replace(/[+#!?]+$/,'');
+  if(s==='O-O'||s==='0-0')return {castle:'k'};
+  if(s==='O-O-O'||s==='0-0-0')return {castle:'q'};
+  const m=s.match(/^([KQRBN])?([a-h])?([1-8])?x?([a-h][1-8])(?:=([QRBN]))?$/);
+  if(!m)return null;
+  return {piece:m[1]?m[1].toLowerCase():'p',ff:m[2],fr:m[3],to:m[4],promo:m[5]?m[5].toLowerCase():undefined};
+}
+class MiniChess{
+  constructor(fen){this.load(fen||START);}
+  load(fen){
+    const p=String(fen).trim().split(/\s+/);
+    const b=new Array(64).fill(null);
+    const rows=p[0].split('/');
+    for(let r=0;r<8;r++){
+      let f=0;
+      for(const ch of rows[r]){
+        if(ch>='1'&&ch<='8'){f+=+ch;continue;}
+        b[(7-r)*8+f]=ch;f++;
+      }
+    }
+    this.s={b,turn:p[1]||'w',
+      cast:{K:(p[2]||'-').includes('K'),Q:(p[2]||'-').includes('Q'),k:(p[2]||'-').includes('k'),q:(p[2]||'-').includes('q')},
+      ep:(p[3]&&p[3]!=='-')?sqFromName(p[3]):-1,
+      half:+(p[4]||0),full:+(p[5]||1)};
+  }
+  fen(){
+    const out=[];
+    for(let r=7;r>=0;r--){
+      let empty=0,row='';
+      for(let f=0;f<8;f++){
+        const c=this.s.b[r*8+f];
+        if(!c){empty++;continue;}
+        if(empty){row+=empty;empty=0;}
+        row+=c;
+      }
+      if(empty)row+=empty;
+      out.push(row);
+    }
+    const c=this.s.cast;
+    const cs=((c.K?'K':'')+(c.Q?'Q':'')+(c.k?'k':'')+(c.q?'q':''))||'-';
+    return out.join('/')+' '+this.s.turn+' '+cs+' '+(this.s.ep>=0?sqName(this.s.ep):'-')+' '+this.s.half+' '+this.s.full;
+  }
+  kingSq(side){for(let i=0;i<64;i++)if(this.s.b[i]===(side==='w'?'K':'k'))return i;return -1;}
+  attacked(sq,by){
+    if(sq<0)return true;
+    const b=this.s.b,f=sq&7,r=sq>>3;
+    const pr=by==='w'?r-1:r+1,pw=by==='w'?'P':'p';
+    if(pr>=0&&pr<8){
+      if(f>0&&b[pr*8+f-1]===pw)return true;
+      if(f<7&&b[pr*8+f+1]===pw)return true;
+    }
+    const kn=by==='w'?'N':'n';
+    for(const[df,dr]of[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]){
+      const nf=f+df,nr=r+dr;
+      if(nf>=0&&nf<8&&nr>=0&&nr<8&&b[nr*8+nf]===kn)return true;
+    }
+    const kg=by==='w'?'K':'k';
+    for(let df=-1;df<=1;df++)for(let dr=-1;dr<=1;dr++){
+      if(!df&&!dr)continue;
+      const nf=f+df,nr=r+dr;
+      if(nf>=0&&nf<8&&nr>=0&&nr<8&&b[nr*8+nf]===kg)return true;
+    }
+    const diag=by==='w'?['B','Q']:['b','q'],orth=by==='w'?['R','Q']:['r','q'];
+    for(const[df,dr]of[[1,1],[1,-1],[-1,1],[-1,-1]]){
+      let nf=f+df,nr=r+dr;
+      while(nf>=0&&nf<8&&nr>=0&&nr<8){
+        const c=b[nr*8+nf];
+        if(c){if(diag.includes(c))return true;break;}
+        nf+=df;nr+=dr;
+      }
+    }
+    for(const[df,dr]of[[1,0],[-1,0],[0,1],[0,-1]]){
+      let nf=f+df,nr=r+dr;
+      while(nf>=0&&nf<8&&nr>=0&&nr<8){
+        const c=b[nr*8+nf];
+        if(c){if(orth.includes(c))return true;break;}
+        nf+=df;nr+=dr;
+      }
+    }
+    return false;
+  }
+  in_check(){try{return this.attacked(this.kingSq(this.s.turn),other(this.s.turn))}catch(e){return false}}
+  pseudo(){
+    const s=this.s,b=s.b,t=s.turn,ms=[];
+    const add=(from,to,extra)=>{ms.push(Object.assign({from,to,piece:b[from].toLowerCase(),color:t},extra));};
+    for(let sq=0;sq<64;sq++){
+      const c=b[sq];if(!c)continue;
+      const w=c===c.toUpperCase();if(w!==(t==='w'))continue;
+      const f=sq&7,r=sq>>3,low=c.toLowerCase();
+      if(low==='p'){
+        const dir=w?1:-1,start=w?1:6,last=w?7:0;
+        const nr=r+dir;
+        if(nr>=0&&nr<8){
+          const one=nr*8+f;
+          if(!b[one]){
+            if(nr===last){for(const pr of['q','r','b','n'])add(sq,one,{promotion:pr});}
+            else{
+              add(sq,one);
+              const two=(r+2*dir)*8+f;
+              if(r===start&&!b[two])add(sq,two,{dbl:true});
+            }
+          }
+          for(const df of[-1,1]){
+            const nf=f+df;
+            if(nf<0||nf>7)continue;
+            const to=nr*8+nf,tc=b[to];
+            if(tc&&((tc===tc.toUpperCase())!==w)){
+              if(nr===last){for(const pr of['q','r','b','n'])add(sq,to,{promotion:pr,cap:tc.toLowerCase()});}
+              else add(sq,to,{cap:tc.toLowerCase()});
+            }else if(to===s.ep&&!tc){
+              add(sq,to,{cap:'p',ep:true});
+            }
+          }
+        }
+      }else if(low==='n'){
+        for(const[df,dr]of[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]]){
+          const nf=f+df,nr=r+dr;if(nf<0||nf>7||nr<0||nr>7)continue;
+          const to=nr*8+nf,tc=b[to];
+          if(!tc)add(sq,to);else if((tc===tc.toUpperCase())!==w)add(sq,to,{cap:tc.toLowerCase()});
+        }
+      }else if(low==='k'){
+        for(let df=-1;df<=1;df++)for(let dr=-1;dr<=1;dr++){
+          if(!df&&!dr)continue;
+          const nf=f+df,nr=r+dr;if(nf<0||nf>7||nr<0||nr>7)continue;
+          const to=nr*8+nf,tc=b[to];
+          if(!tc)add(sq,to);else if((tc===tc.toUpperCase())!==w)add(sq,to,{cap:tc.toLowerCase()});
+        }
+      }else{
+        const dirs=low==='b'?[[1,1],[1,-1],[-1,1],[-1,-1]]:low==='r'?[[1,0],[-1,0],[0,1],[0,-1]]:[[1,1],[1,-1],[-1,1],[-1,-1],[1,0],[-1,0],[0,1],[0,-1]];
+        for(const[df,dr]of dirs){
+          let nf=f+df,nr=r+dr;
+          while(nf>=0&&nf<8&&nr>=0&&nr<8){
+            const to=nr*8+nf,tc=b[to];
+            if(!tc)add(sq,to);
+            else{if((tc===tc.toUpperCase())!==w)add(sq,to,{cap:tc.toLowerCase()});break;}
+            nf+=df;nr+=dr;
+          }
+        }
+      }
+    }
+    const opp=other(t),home=t==='w'?0:56,R=t==='w'?'R':'r';
+    if(b[home+4]===(t==='w'?'K':'k')&&!this.attacked(home+4,opp)){
+      if(s.cast[t==='w'?'K':'k']&&!b[home+5]&&!b[home+6]&&b[home+7]===R&&!this.attacked(home+5,opp)&&!this.attacked(home+6,opp))
+        ms.push({from:home+4,to:home+6,piece:'k',color:t,castle:'k'});
+      if(s.cast[t==='w'?'Q':'q']&&!b[home+1]&&!b[home+2]&&!b[home+3]&&b[home+0]===R&&!this.attacked(home+3,opp)&&!this.attacked(home+2,opp))
+        ms.push({from:home+4,to:home+2,piece:'k',color:t,castle:'q'});
+    }
+    return ms;
+  }
+  apply(m){
+    const s=this.s,b=s.b,piece=b[m.from];
+    b[m.to]=m.promotion?(m.color==='w'?m.promotion.toUpperCase():m.promotion):piece;
+    b[m.from]=null;
+    if(m.ep)b[m.to+(m.color==='w'?-8:8)]=null;
+    if(m.castle){
+      const home=m.color==='w'?0:56;
+      if(m.castle==='k'){b[home+5]=b[home+7];b[home+7]=null;}
+      else{b[home+3]=b[home+0];b[home+0]=null;}
+    }
+    if(piece==='K'){s.cast.K=false;s.cast.Q=false;}
+    if(piece==='k'){s.cast.k=false;s.cast.q=false;}
+    const corner=q=>{if(q===0)s.cast.Q=false;if(q===7)s.cast.K=false;if(q===56)s.cast.q=false;if(q===63)s.cast.k=false;};
+    corner(m.from);corner(m.to);
+    s.ep=m.dbl?(m.from+m.to)/2:-1;
+    s.half=(m.cap||piece.toLowerCase()==='p')?0:s.half+1;
+    if(m.color==='b')s.full++;
+    s.turn=other(m.color);
+  }
+  legal(){
+    const out=[];
+    for(const m of this.pseudo()){
+      try{
+        const clone=new Chess(this.fen());
+        clone.apply(m);
+        if(!clone.attacked(clone.kingSq(m.color),other(m.color)))out.push(m);
+      }catch(e){}
+    }
+    return out;
+  }
+  suffix(m){
+    const c=new Chess(this.fen());c.apply(m);
+    const opp=c.s.turn;
+    if(!c.attacked(c.kingSq(opp),other(opp)))return '';
+    return c.legal().length?'+':'#';
+  }
+  san(m,ls){
+    if(m.castle)return (m.castle==='k'?'O-O':'O-O-O')+this.suffix(m);
+    let out='';
+    if(m.piece==='p'){
+      if(m.cap)out+=FL[m.from&7]+'x';
+      out+=sqName(m.to);
+      if(m.promotion)out+='='+m.promotion.toUpperCase();
+    }else{
+      out+=m.piece.toUpperCase();
+      const others=ls.filter(x=>x.piece===m.piece&&x.to===m.to&&x.from!==m.from);
+      if(others.length){
+        const sameFile=others.some(x=>(x.from&7)===(m.from&7));
+        const sameRank=others.some(x=>(x.from>>3)===(m.from>>3));
+        if(!sameFile)out+=FL[m.from&7];
+        else if(!sameRank)out+=String((m.from>>3)+1);
+        else out+=sqName(m.from);
+      }
+      if(m.cap)out+='x';
+      out+=sqName(m.to);
+    }
+    return out+this.suffix(m);
+  }
+  norm(m){
+    return {san:m.san,from:sqName(m.from),to:sqName(m.to),color:m.color,piece:m.piece,
+      captured:m.cap||undefined,promotion:m.promotion,
+      flags:(m.cap?'c':'n')+(m.ep?'e':'')+(m.promotion?'p':'')+(m.castle||'')+(m.dbl?'b':''),raw:m};
+  }
+  moves(opt){
+    const ls=this.legal();
+    ls.forEach(m=>{
+      let s=null;
+      try{s=this.san(m,ls)}catch(e){}
+      m.san=s||(sqName(m.from)+sqName(m.to)+(m.promotion||''));
+    });
+    const vs=ls.map(m=>this.norm(m));
+    return (opt&&opt.verbose)?vs:vs.map(x=>x.san);
+  }
+  move(arg){
+    const ms=this.moves(true);
+    let v=null;
+    if(typeof arg==='string'){
+      const clean=arg.replace(/[+#!?]+$/,'');
+      v=ms.find(x=>x.san===arg)||ms.find(x=>x.san===clean);
+      if(!v){
+        const q=parseSan(arg);
+        if(q){
+          if(q.castle)v=ms.find(x=>x.raw&&x.raw.castle===q.castle)||null;
+          else v=ms.find(x=>x.piece===q.piece&&x.to===q.to&&
+            (!q.ff||q.ff===x.from[0])&&(!q.fr||q.fr===x.from[1])&&
+            (!q.promo||x.promotion===q.promo))||null;
+        }
+      }
+    }else{
+      v=ms.find(x=>x.from===arg.from&&x.to===arg.to&&(!arg.promotion||x.promotion===arg.promotion))||null;
+    }
+    if(!v)return null;
+    this.apply(v.raw);
+    return v;
+  }
+}
+/* Вибір рушія: мережевий chess.js пріоритетний, вбудований — запас */
+const Chess=(typeof window.Chess==='function')?window.Chess:MiniChess;
+window.__libName=(typeof window.Chess==='function')?'chess.js CDN':'вбудований';
+
+function diag(){
+  try{
+    const c=new Chess();
+    let pn='?',lg='?';
+    try{pn=c.pseudo?c.pseudo().length:c.moves().length}catch(e){pn='err'}
+    try{lg=c.legal?c.legal().length:c.moves().length}catch(e){lg='err'}
+    let mv=null;
+    try{const m=c.move('d4');mv=m?(m.from+m.to):null}catch(e){mv='err'}
+    return 'lib='+window.__libName+' pseudo='+pn+' legal='+lg+' d4='+mv+' FL='+FL+' sq27='+sqName(27);
+  }catch(e){return 'diag err: '+e.message}
+}
+function selfTest(){
+  try{
+    const c=new Chess();
+    const m1=c.move('e4');if(!m1||m1.from!=='e2'||m1.to!=='e4')return false;
+    const m2=c.move({from:'e7',to:'e5'});if(!m2)return false;
+    const m3=c.move('Nf3');if(!m3||m3.to!=='f3')return false;
+    return true;
+  }catch(e){return false}
+}
+
+const $=s=>document.querySelector(s);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const VAL={p:1,n:3,b:3,r:5,q:9,k:0};
+const UA={p:'пішака',n:'коня',b:'слона',r:'туру',q:'ферзя',k:'короля'};
+const SVG={p:'P',n:'N',b:'B',r:'R',q:'Q',k:'K'};
+const PC='https://lichess1.org/cdn/piece/cburnett/';
+const CAT={
+  book:['Книга','#9a9a9a'], best:['Найкращий хід','#81b64c'], excellent:['Чудово','#9bc267'],
+  good:['Добрий','#b6c060'], inacc:['Неточність','#f5c842'], mistake:['Помилка','#f0932b'], blunder:['Груба помилка','#ca3431']
+};
+let G={plat:'auto',games:[],fens:[],moves:[],ucis:[],cache:{},cls:[],ply:0,orient:'w',arrows:true,analyzing:false,conv:null,meta:null};
+try{G.cache=JSON.parse(localStorage.getItem('chesscache')||'{}')}catch(e){}
+
+const sideOf=f=>f.split(' ')[1];
+const setSide=(f,s)=>{const p=f.split(' ');p[1]=s;return p.join(' ')};
+const safeChess=f=>{try{return new Chess(f)}catch(e){return null}};
+function safeMove(fen,uci){
+  const c=safeChess(fen);if(!c||!uci)return null;
+  try{const m=c.move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci[4]||undefined});return m||null}
+  catch(e){return null}
+}
+const bestSan=(fen,uci)=>{const m=safeMove(fen,uci);return m?(m.san||uci):'—'};
+function capturersOf(fen,square,side){
+  const c=safeChess(setSide(fen,side));if(!c)return[];
+  try{return c.moves({verbose:true}).filter(m=>m.to===square&&m.captured).map(m=>m.piece)}catch(e){return[]}
+}
+const minPiece=a=>a.reduce((x,p)=>VAL[p]<VAL[x]?p:x,a[0]);
+
+function setPlat(p){G.plat=p;['Auto','Chess','Lich'].forEach(k=>$('#p'+k).classList.remove('on'));
+  $('#'+({auto:'pAuto','chess.com':'pChess',lichess:'pLich'})[p]).classList.add('on')}
+const err=t=>{$('#err').textContent=t||''};
+
+/* ---------- ПОШУК ПАРТІЙ ---------- */
+async function findGames(){
+  const nick=$('#nick').value.trim();err('');
+  if(!nick)return err('Введи нік');
+  $('#list').innerHTML='<div class="card">Шукаю…</div>';
+  let plat=G.plat;
+  try{
+    if(plat==='auto'){
+      let r=await fetch('https://api.chess.com/pub/player/'+encodeURIComponent(nick.toLowerCase()));
+      if(r.ok)plat='chess.com';
+      else{r=await fetch('https://lichess.org/api/user/'+encodeURIComponent(nick));
+        if(r.ok)plat='lichess';else return err('Гравця не знайдено ні на chess.com, ні на lichess')}
+    }
+    G.games=plat==='chess.com'?await loadChess(nick):await loadLichess(nick);
+    if(!G.games.length)return err('Немає недавніх партій із записом ходів');
+    renderList();
+  }catch(e){err('Помилка: '+e.message)}
+}
+async function loadChess(nick){
+  const a=await(await fetch('https://api.chess.com/pub/player/'+encodeURIComponent(nick.toLowerCase())+'/games/archives')).json();
+  const out=[];
+  for(const u of (a.archives||[]).slice(-2)){
+    const j=await(await fetch(u)).json();
+    for(const g of (j.games||[])){
+      if(!g.pgn)continue;
+      const h=m=>{const x=g.pgn.match(new RegExp('\\['+m+' "([^"]+)"\\]'));return x?x[1]:''};
+      out.push({plat:'chess.com',pgn:g.pgn,white:h('White'),black:h('Black'),result:h('Result'),
+        date:(h('UTCDate')||'').replace(/\./g,'-'),tc:g.time_control||'',opening:''});
+    }
+  }
+  return out.reverse().slice(0,15);
+}
+async function loadLichess(nick){
+  const r=await fetch('https://lichess.org/api/games/user/'+encodeURIComponent(nick)+'?max=15&pgnInJson=true&opening=true');
+  const txt=await r.text();
+  return txt.trim().split('\n').filter(Boolean).map(l=>{
+    const g=JSON.parse(l);
+    return {plat:'lichess',sans:(g.moves||'').split(/\s+/).filter(Boolean),
+      white:g.players.white.user?g.players.white.user.name:'?',
+      black:g.players.black.user?g.players.black.user.name:'?',
+      result:g.winner==='white'?'1-0':g.winner==='black'?'0-1':'1/2-1/2',
+      date:new Date(g.createdAt||0).toISOString().slice(0,10),tc:g.speed||'',
+      opening:(g.opening||{}).name||''};
+  });
+}
+function renderList(){
+  $('#list').innerHTML='';
+  G.games.forEach(g=>{
+    const d=document.createElement('div');d.className='card';
+    d.innerHTML='<div class="n">'+g.white+' — '+g.black+' · '+g.result+'</div>'+
+      '<div class="r">'+(g.plat==='chess.com'?'chess.com':'lichess')+' · '+g.date+' · '+g.tc+(g.opening?' · '+g.opening:'')+'</div>';
+    d.onclick=()=>openGame(g);
+    $('#list').appendChild(d);
+  });
+}
+function backToList(){$('#scrGame').classList.add('hidden');$('#scrFind').classList.remove('hidden')}
+
+/* ---------- РОЗБІР PGN ---------- */
+function cleanPGN(pgn){
+  let s=String(pgn).replace(/^\s*\[[^\]]*\]\s*$/gm,'');
+  s=s.replace(/\{[^}]*\}/g,' ');
+  let prev;
+  do{prev=s;s=s.replace(/\([^()]*\)/g,' ')}while(s!==prev);
+  s=s.replace(/\$\d+/g,' ');
+  s=s.replace(/;[^\n]*/g,' ');
+  return s;
+}
+function loadMoves(g){
+  if(g.sans)return {list:g.sans.map(s=>({tok:s})),fail:null,head:''};
+  const cleaned=cleanPGN(g.pgn);
+  const c=new Chess();
+  const toks=cleaned.split(/\s+/)
+    .map(t=>t.replace(/^\d+\.+/,''))
+    .filter(t=>t && !/^\d+\.+$/.test(t) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
+  const list=[];let fail=null;
+  for(const t of toks){
+    let m=null;try{m=c.move(t)}catch(e){}
+    if(!m){fail=t;break;}
+    list.push({tok:t,uci:m.from+m.to+(m.promotion||'')});
+  }
+  return {list,fail,head:cleaned.trim().replace(/\s+/g,' ').slice(0,70)};
+}
+
+/* ---------- ВІДКРИТТЯ ПАРТІЇ ---------- */
+function openGame(g){
+  const nick=$('#nick').value.trim();
+  let r;
+  try{r=loadMoves(g)}catch(e){return err('Помилка розбору: '+e.message)}
+  if(!r.list.length)
+    return err('PGN не розібрано. Токен: «'+(r.fail||'—')+'» · ['+diag()+'] · Текст: '+r.head);
+  const ch=new Chess();G.fens=[ch.fen()];G.moves=[];G.ucis=[];
+  for(const item of r.list){
+    let m=null;
+    try{
+      m=item.uci?ch.move({from:item.uci.slice(0,2),to:item.uci.slice(2,4),promotion:item.uci[4]||undefined})
+                :ch.move(item.tok);
+    }catch(e){}
+    if(!m)break;
+    G.moves.push(m);G.ucis.push(m.from+m.to+(m.promotion||''));G.fens.push(ch.fen());
+  }
+  if(!G.moves.length)return err('У партії немає ходів · ['+diag()+'] · Текст: '+r.head);
+  G.cls=new Array(G.moves.length).fill(null);
+  G.ply=0;G.meta=g;G.analyzing=false;G.truncated=!!r.fail;
+  G.orient=(nick.toLowerCase()===String(g.black).toLowerCase())?'b':'w';
+  $('#scrFind').classList.add('hidden');$('#scrGame').classList.remove('hidden');
+  $('#slider').max=G.fens.length-1;
+  $('#sum').style.display='none';
+  $('#prog').textContent=G.truncated?('⚠ розбір обірвався на «'+r.fail+'», показано частину партії'):'';
+  $('#analyzeBtn').disabled=false;$('#stopBtn').classList.add('hidden');
+  buildChips();render();
+}
+function buildChips(){
+  const box=$('#moves');box.innerHTML='';
+  G.moves.forEach((m,i)=>{
+    const s=document.createElement('span');s.className='mv';s.id='mv'+i;
+    s.textContent=(i%2===0?(i/2+1)+'.':'')+(m.san||(m.from+m.to));
+    s.onclick=()=>go(i+1);
+    box.appendChild(s);
+  });
+}
+const paintChip=i=>{const el=$('#mv'+i);if(el&&G.cls[i])el.style.borderLeftColor=CAT[G.cls[i].cat][1]};
+
+/* ---------- ДОШКА ---------- */
+function sqXY(uci){
+  const f=uci.charCodeAt(0)-97,r=+uci[1];
+  return G.orient==='w'?[f,8-r]:[7-f,r-1];
+}
+function render(){
+  const fen=G.fens[G.ply],rows=fen.split(' ')[0].split('/');
+  const b=$('#board');b.innerHTML='';
+  for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+    const bx=G.orient==='w'?x:7-x, rank=G.orient==='w'?8-y:y+1, by=rank-1;
+    const sq=document.createElement('div');
+    sq.className='sq '+(((x+y)%2===0)?'l':'d');
+    const ch=rows[7-by]?rows[7-by][bx]:'-';
+    if(ch&&ch!=='-'){
+      const col=ch===ch.toUpperCase()?'w':'b';
+      const img=document.createElement('img');
+      img.src=PC+col+SVG[ch.toLowerCase()]+'.svg';img.alt=ch;
+      sq.appendChild(img);
+    }
+    if(x===0){const c=document.createElement('span');c.className='co r';c.textContent=rank;
+      c.style.color=((x+y)%2===0)?'#769656':'#eeeed2';sq.appendChild(c)}
+    if(y===7){const c=document.createElement('span');c.className='co f';c.textContent='abcdefgh'[bx];
+      c.style.color=((x+y)%2===0)?'#769656':'#eeeed2';sq.appendChild(c)}
+    b.appendChild(sq);
+  }
+  if(G.ply>0){
+    const m=G.moves[G.ply-1];
+    [m.from,m.to].forEach(u=>{
+      const [x,y]=sqXY(u);const el=b.children[y*8+x];if(el)el.classList.add('hl');
+    });
+  }
+  document.querySelectorAll('.mv').forEach((e,i)=>e.classList.toggle('cur',i===G.ply-1));
+  $('#slider').value=G.ply;
+  paintVerdict();paintBar();paintArrow();
+}
+function go(p){G.ply=Math.max(0,Math.min(G.fens.length-1,p));render()}
+function flip(){G.orient=G.orient==='w'?'b':'w';render()}
+function toggleArrows(){G.arrows=!G.arrows;$('#arrowBtn').classList.toggle('on',G.arrows);paintArrow()}
+
+/* ---------- ХМАРНИЙ РУШІЙ ---------- */
+async function probeConv(){
+  if(G.conv)return;
+  const j=await cloudRaw('rnbqkbnr/pppp1ppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1');
+  const pv=(j.pvs||[])[0];
+  const v=pv?(pv.cp!=null?pv.cp:(pv.mate>0?900:-900)):0;
+  G.conv=v>0?'white':'stm';
+}
+async function cloudRaw(fen){
+  const r=await fetch('https://lichess.org/api/cloud-eval?fen='+encodeURIComponent(fen)+'&multiPv=2');
+  if(r.status===429)throw new Error('ліміт запитів рушія — спробуй через кілька хвилин');
+  if(!r.ok)throw new Error('рушій недоступний ('+r.status+')');
+  return r.json();
+}
+function toWhite(fen,pv){
+  let v=pv.cp!=null?pv.cp:(pv.mate>0?1000-pv.mate:-1000-pv.mate);
+  if(G.conv==='stm'&&sideOf(fen)==='b')v=-v;
+  return v;
+}
+function mateFor(fen,pv){
+  if(pv.mate==null)return null;
+  const pos=pv.mate>0;
+  let side;
+  if(G.conv==='stm')side=pos?sideOf(fen):other(sideOf(fen));
+  else side=pos?'w':'b';
+  return {side,n:Math.abs(pv.mate)};
+}
+async function cloudEval(fen){
+  if(G.cache[fen])return G.cache[fen];
+  const j=await cloudRaw(fen);
+  const pvs=j.pvs||[];
+  const out={w:pvs.length?toWhite(fen,pvs[0]):0,
+    best:pvs.length?(pvs[0].moves||'').split(' ')[0]:null,
+    mate:pvs.length?mateFor(fen,pvs[0]):null};
+  G.cache[fen]=out;
+  const keys=Object.keys(G.cache);if(keys.length>800)delete G.cache[keys[0]];
+  try{localStorage.setItem('chesscache',JSON.stringify(G.cache))}catch(e){}
+  return out;
+}
+
+/* ---------- АНАЛІЗ ---------- */
+async function analyze(){
+  G.analyzing=true;
+  $('#analyzeBtn').disabled=true;$('#stopBtn').classList.remove('hidden');
+  $('#prog').textContent='Прогрів рушія…';
+  try{await probeConv()}
+  catch(e){$('#prog').textContent='⚠ '+e.message;G.analyzing=false;
+    $('#analyzeBtn').disabled=false;$('#stopBtn').classList.add('hidden');return}
+  const cap=+$('#capSel').value;
+  const n=cap===0?G.fens.length:Math.min(G.fens.length,cap+1);
+  for(let i=0;i<n;i++){
+    if(!G.analyzing)break;
+    $('#prog').textContent='🧠 Аналіз позиції '+(i+1)+'/'+n;
+    try{await cloudEval(G.fens[i])}
+    catch(e){$('#prog').textContent='⚠ '+e.message;break}
+    if(i>0)classify(i-1);
+    if(i===G.ply){paintBar();paintArrow()}
+    await sleep(100);
+  }
+  if(G.analyzing)$('#prog').textContent='✔ Аналіз завершено ('+n+' позицій)';
+  G.analyzing=false;
+  $('#analyzeBtn').disabled=false;$('#stopBtn').classList.add('hidden');
+  summary();
+}
+function classify(i){
+  const ea=G.cache[G.fens[i]],eb=G.cache[G.fens[i+1]];
+  if(!ea||!eb)return;
+  const moverW=sideOf(G.fens[i])==='w';
+  const loss=Math.max(0,(moverW?ea.w-eb.w:eb.w-ea.w)/100);
+  const played=G.ucis[i];
+  let cat;
+  if(i<8&&loss<=0.15&&played===ea.best)cat='book';
+  else if(loss<=0.10)cat='best';
+  else if(loss<=0.25)cat='excellent';
+  else if(loss<=0.50)cat='good';
+  else if(loss<=1.00)cat='inacc';
+  else if(loss<=2.00)cat='mistake';
+  else cat='blunder';
+  G.cls[i]={cat,loss,best:ea.best};
+  paintChip(i);
+  if(G.ply===i+1)paintVerdict();
+}
+function accOf(l){
+  if(l<=0.10)return 100;if(l<=0.25)return 95;if(l<=0.50)return 87;
+  if(l<=1)return 72;if(l<=2)return 45;return Math.max(5,Math.round(30-l*8));
+}
+
+/* ---------- ПОЯСНЕННЯ «ЧОМУ» ---------- */
+function explainMove(i){
+  const c=G.cls[i];if(!c)return '<i>Ще не проаналізовано.</i>';
+  const fenA=G.fens[i],fenB=G.fens[i+1],m=G.moves[i];
+  const ea=G.cache[fenA],eb=G.cache[fenB];
+  const mover=m.color,opp=other(mover);
+  const posB=safeChess(fenB);
+  const reasons=[];
+  if(c.cat==='inacc'||c.cat==='mistake'||c.cat==='blunder'){
+    const oppCaps=capturersOf(fenB,m.to,opp);
+    const myDefs=capturersOf(fenB,m.to,mover);
+    if(oppCaps.length&&!myDefs.length)
+      reasons.push('після ходу фігура на '+m.to+' лишається під боєм без захисту — її безкоштовно забирає '+UA[minPiece(oppCaps)]);
+    else if(oppCaps.length&&myDefs.length&&VAL[minPiece(oppCaps)]<VAL[m.piece])
+      reasons.push('фігуру на '+m.to+' б\u2019є дешевша фігура ('+UA[minPiece(oppCaps)]+') — розмін невигідний');
+    if(ea&&ea.mate&&ea.mate.side===mover&&!(eb&&eb.mate&&eb.mate.side===mover))
+      reasons.push('до цього ходу був форсований мат у '+ea.mate.n+', який тепер упущено');
+    if(eb&&eb.mate&&eb.mate.side===opp)
+      reasons.push('після цього ходу суперник форсує мат у '+eb.mate.n);
+    if(m.captured&&!reasons.length)
+      reasons.push('взяття на '+m.to+' — пастка: суперник відіграє матеріал із відсотком');
+    if(!reasons.length)
+      reasons.push('втрата '+c.loss.toFixed(1)+' пішака оцінки: суперник отримує стійку перевагу, яку важко побачити оком');
+  }else if(c.cat==='best'||c.cat==='excellent'){
+    if(ea&&(m.san||'')===bestSan(fenA,ea.best))reasons.push('хід збігається з першою лінією рушія');
+    if(posB&&posB.in_check())reasons.push('хід із шахом — суперник змушений реагувати, темп залишається за тобою');
+    if(m.flags&&(m.flags.includes('k')||m.flags.includes('q')))
+      reasons.push('король ховається в безпечне місце, а тура входить у гру');
+    if(m.captured)reasons.push('виграє матеріал: б\u2019є '+UA[m.captured]);
+    if(!reasons.length)reasons.push('точний хід: оцінка після нього не гірша за найкращу лінію рушія');
+  }else if(c.cat==='good'){
+    reasons.push('солідний хід, лише трохи поступається першій лінії рушія');
+  }else if(c.cat==='book'){
+    reasons.push('теоретичний хід із дебютної книги — так грають і гросмейстри');
+  }
+  let bestTxt='';
+  if(ea&&ea.best&&(c.cat==='inacc'||c.cat==='mistake'||c.cat==='blunder')){
+    const bm=safeMove(fenA,ea.best);
+    if(bm){
+      const motif=[];
+      if(bm.captured)motif.push('виграє '+UA[bm.captured]);
+      const c2=safeChess(fenA);
+      if(c2){try{c2.move({from:ea.best.slice(0,2),to:ea.best.slice(2,4),promotion:ea.best[4]||undefined});
+        if(c2.in_check())motif.push('із шахом')}catch(e){}}
+      if(ea.mate&&ea.mate.side===mover)motif.push('веде до мату у '+ea.mate.n);
+      bestTxt='Найкраще: <b>'+(bm.san||ea.best)+'</b>'+(motif.length?' ('+motif.join(', ')+')':'')+'.';
+    }
+  }
+  const [label,color]=CAT[c.cat];
+  return '<div style="color:'+color+';font-weight:700">'+label+(c.loss>0.15?' (−'+c.loss.toFixed(1)+')':'')+'</div>'+
+    '<div>'+reasons.join('. ')+'.</div>'+
+    (bestTxt?'<div style="margin-top:4px">'+bestTxt+'</div>':'');
+}
+function paintVerdict(){
+  const v=$('#verdict'),ex=$('#explain');
+  if(G.ply===0){
+    v.textContent='Початкова позиція. Натисни «🧠 Аналіз».';
+    ex.innerHTML='<i>Після аналізу тут з\u2019явиться пояснення кожного ходу: чому він добрий чи поганий.</i>';
+    return;
+  }
+  const i=G.ply-1,m=G.moves[i],c=G.cls[i];
+  const num=(i%2===0?(i/2+1)+'.':(Math.floor(i/2)+1)+'…');
+  const e=G.cache[G.fens[G.ply]];
+  const ev=e?(' · оцінка '+(e.w>=0?'+':'')+(e.w/100).toFixed(1)):'';
+  const lab=m.san||(m.from+m.to);
+  if(!c){v.textContent=num+lab+ev+' — очікує аналізу…';ex.innerHTML='';return}
+  const [label,color]=CAT[c.cat];
+  v.innerHTML='<b style="color:'+color+'">'+num+lab+' — '+label+'</b>'+ev;
+  ex.innerHTML=explainMove(i);
+}
+function paintBar(){
+  const e=G.cache[G.fens[G.ply]];
+  const w=e?Math.max(-9,Math.min(9,e.w/100)):0;
+  $('#evalfill').style.height=(50+w/9*50)+'%';
+  $('#evalTxt').textContent=e?((e.w>=0?'+':'')+(e.w/100).toFixed(1)):'';
+}
+function paintArrow(){
+  const line=$('#arLine');
+  const e=G.cache[G.fens[G.ply]];
+  if(!G.arrows||!e||!e.best||e.best.length<4){line.setAttribute('visibility','hidden');return}
+  const a=sqXY(e.best.slice(0,2)),b=sqXY(e.best.slice(2,4));
+  line.setAttribute('x1',a[0]+.5);line.setAttribute('y1',a[1]+.5);
+  line.setAttribute('x2',b[0]+.5);line.setAttribute('y2',b[1]+.5);
+  line.setAttribute('visibility','visible');
+}
+function summary(){
+  const cnt={w:{},b:{}},acc={w:[],b:[]};
+  G.cls.forEach((c,i)=>{
+    if(!c)return;
+    const s=i%2===0?'w':'b';
+    cnt[s][c.cat]=(cnt[s][c.cat]||0)+1;
+    acc[s].push(accOf(c.loss));
+  });
+  const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+  const line=s=>{
+    const c=cnt[s];
+    return '<b>'+((s==='w')?G.meta.white:G.meta.black)+'</b>: точність ~'+avg(acc[s])+'%<br>'+
+      '<span class="pill" style="background:'+CAT.best[1]+'">найкращих '+(c.best||0)+'</span>'+
+      '<span class="pill" style="background:'+CAT.excellent[1]+'">чудових '+(c.excellent||0)+'</span>'+
+      '<span class="pill" style="background:'+CAT.inacc[1]+'">неточностей '+(c.inacc||0)+'</span>'+
+      '<span class="pill" style="background:'+CAT.mistake[1]+'">помилок '+(c.mistake||0)+'</span>'+
+      '<span class="pill" style="background:'+CAT.blunder[1]+'">грубих '+(c.blunder||0)+'</span>';
+  };
+  const box=$('#sum');
+  box.style.display='block';
+  box.innerHTML=line('w')+'<br><br>'+line('b');
+}
+
+/* ---------- СТАРТ ---------- */
+if(!selfTest()){
+  err('Тест рушія провалено · ['+diag()+']');
+}
+</script>
+</body>
+</html>
